@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#ffffff">
+
+    <title>Voice & Type Speller</title>
+    <style>
+        :root {
+            --primary: #3f51b5;
+            --accent: #ff4081;
+            --bg: #f0f2f5;
+            --card: #ffffff;
+            --text: #333;
+            --mic-color: #f44336;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: var(--bg);
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+
+        .card {
+            background: var(--card);
+            padding: 25px;
+            border-radius: 24px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.08);
+            width: 100%;
+            max-width: 450px;
+            text-align: center;
+        }
+
+        h1 { margin: 0 0 15px 0; color: var(--primary); font-size: 1.6rem; }
+
+        /* --- Input & Voice Section --- */
+        .input-wrapper {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+
+        input[type="text"] {
+            width: 100%;
+            padding: 18px;
+            font-size: 1.3rem;
+            border: 2px solid #e0e0e0;
+            border-radius: 16px;
+            box-sizing: border-box;
+            outline: none;
+            transition: all 0.3s;
+            text-align: center;
+        }
+        input[type="text"]:focus { border-color: var(--primary); }
+
+        .action-row {
+            display: flex;
+            width: 100%;
+            gap: 10px;
+        }
+
+        .btn-main {
+            flex: 1;
+            background: var(--primary);
+            color: white;
+            border: none;
+            padding: 15px;
+            font-size: 1rem;
+            font-weight: bold;
+            border-radius: 12px;
+            cursor: pointer;
+            display: flex; align-items: center; justify-content: center; gap: 8px;
+        }
+
+        .mic-btn {
+            width: 60px;
+            height: 60px;
+            border-radius: 12px;
+            background: var(--mic-color);
+            border: none;
+            color: white;
+            font-size: 1.5rem;
+            cursor: pointer;
+            display: flex; align-items: center; justify-content: center;
+            transition: all 0.3s;
+        }
+        
+        .mic-btn.listening {
+            animation: pulse 1.5s infinite;
+            background: #d32f2f;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            70% { transform: scale(1.1); }
+            100% { transform: scale(1); }
+        }
+
+        /* --- Output Section --- */
+        #spelling-output {
+            font-size: 2.2rem;
+            font-weight: 800;
+            color: var(--primary);
+            margin: 15px 0;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            min-height: 2.5rem;
+        }
+
+        .dict-container {
+            margin-top: 10px;
+            text-align: left;
+            display: none;
+            animation: slideUp 0.4s ease;
+        }
+
+        .meaning-box {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 16px;
+            border-left: 5px solid var(--accent);
+        }
+
+        .pos { font-size: 0.75rem; font-weight: 800; color: var(--accent); text-transform: uppercase; margin-bottom: 5px; }
+        .definition { font-size: 1rem; color: var(--text); line-height: 1.4; }
+        .example { font-size: 0.9rem; color: #666; font-style: italic; margin-top: 10px; border-top: 1px dashed #ddd; padding-top: 8px; }
+
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .status { font-size: 0.8rem; color: #888; margin-top: 5px; }
+    </style>
+</head>
+<body>
+
+    <div class="card">
+        <h1>🎓 Learn & Spell</h1>
+        
+        <div class="input-wrapper">
+            <input type="text" id="text-input" placeholder="Type a word..." autocomplete="off">
+            
+            <div class="action-row">
+                <button class="btn-main" onclick="processTypedWord()">
+                    <span>⌨️ Check Spelling</span>
+                </button>
+                
+                <button id="mic-start" class="mic-btn" onclick="startListening()">
+                    <span>🎤</span>
+                </button>
+            </div>
+        </div>
+
+        <div id="status-text" class="status">Type a word or tap the mic</div>
+
+        <div id="spelling-output"></div>
+
+        <div id="dict-area" class="dict-container">
+            <div class="meaning-box">
+                <div id="word-pos" class="pos"></div>
+                <div id="word-definition" class="definition"></div>
+                <div id="word-example" class="example"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const input = document.getElementById('text-input');
+        const statusText = document.getElementById('status-text');
+        const spellingOutput = document.getElementById('spelling-output');
+        const micBtn = document.getElementById('mic-start');
+        const dictArea = document.getElementById('dict-area');
+
+        // --- SPEECH RECOGNITION SETUP ---
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        const recognition = SpeechRecognition ? new SpeechRecognition() : null;
+
+        if (recognition) {
+            recognition.continuous = false;
+            recognition.lang = 'en-US';
+            recognition.interimResults = false;
+
+            recognition.onstart = () => {
+                micBtn.classList.add('listening');
+                statusText.innerText = "Listening...";
+                spellingOutput.innerText = "";
+                dictArea.style.display = 'none';
+            };
+
+            recognition.onresult = (event) => {
+                const word = event.results[0][0].transcript.toLowerCase().replace(/[.,/#!$%^&*;:{}=\-_`~()]/g,"");
+                input.value = word;
+                executeFullAction(word);
+            };
+
+            recognition.onspeechend = () => {
+                micBtn.classList.remove('listening');
+                recognition.stop();
+            };
+
+            recognition.onerror = () => {
+                micBtn.classList.remove('listening');
+                statusText.innerText = "Didn't catch that. Try again.";
+            };
+        } else {
+            micBtn.style.display = 'none';
+            statusText.innerText = "Voice not supported in this browser.";
+        }
+
+        // --- CORE FUNCTIONS ---
+
+        function startListening() {
+            try { recognition.start(); } catch (e) { console.log("Already listening"); }
+        }
+
+        function processTypedWord() {
+            const word = input.value.trim().toLowerCase();
+            if (!word) return;
+            executeFullAction(word);
+        }
+
+        function executeFullAction(word) {
+            spellingOutput.innerText = word;
+            statusText.innerText = "Word Found!";
+            getDefinition(word);
+            speakWord(word);
+        }
+
+        function speakWord(text) {
+            window.speechSynthesis.cancel();
+            const utter = new SpeechSynthesisUtterance(text);
+            utter.rate = 0.9;
+            window.speechSynthesis.speak(utter);
+        }
+
+        async function getDefinition(word) {
+            try {
+                const response = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${word}`);
+                const data = await response.json();
+
+                if (data.title) {
+                    dictArea.style.display = 'none';
+                    statusText.innerText = "Meaning not found.";
+                    return;
+                }
+
+                dictArea.style.display = 'block';
+                const meaning = data[0].meanings[0];
+                const def = meaning.definitions[0];
+                
+                document.getElementById('word-pos').innerText = meaning.partOfSpeech;
+                document.getElementById('word-definition').innerText = def.definition;
+                
+                if (def.example) {
+                    document.getElementById('word-example').style.display = 'block';
+                    document.getElementById('word-example').innerText = `"${def.example}"`;
+                } else {
+                    document.getElementById('word-example').style.display = 'none';
+                }
+            } catch (error) {
+                console.error("API error");
+            }
+        }
+
+        // Enter key support
+        input.addEventListener("keypress", (e) => {
+            if (e.key === "Enter") processTypedWord();
+        });
+    </script>
+</body>
+</html>
